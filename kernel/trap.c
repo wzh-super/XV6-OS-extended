@@ -90,9 +90,18 @@ usertrap(void)
   if(p->killed)
     exit(-1);
 
-  // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
-    yield();
+  // Round-Robin scheduling: handle time slice management
+  if(which_dev == 2) {
+    // Timer interrupt occurred
+    // Decrement the remaining time slice
+    p->timeslice_remaining--;
+
+    // If time slice is exhausted, reset it and yield the CPU
+    if(p->timeslice_remaining <= 0) {
+      p->timeslice_remaining = p->timeslice;  // Reset time slice
+      yield();  // Give up the CPU
+    }
+  }
 
   usertrapret();
 }

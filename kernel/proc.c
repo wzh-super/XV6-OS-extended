@@ -164,6 +164,11 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Initialize Round-Robin scheduling fields
+  // Default timeslice is 10 ticks
+  p->timeslice = 10;
+  p->timeslice_remaining = 10;
+
   return p;
 }
 
@@ -191,6 +196,9 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  // Reset Round-Robin scheduling fields
+  p->timeslice = 0;
+  p->timeslice_remaining = 0;
 }
 
 // Create a user page table for a given process,

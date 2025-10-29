@@ -154,3 +154,23 @@ sys_trace(void)
   myproc()->tmask = mask;
   return 0;
 }
+
+uint64
+sys_set_timeslice(void)
+{
+  int timeslice;
+  if(argint(0, &timeslice) < 0) {
+    return -1;
+  }
+
+  // Validate timeslice (must be positive)
+  if(timeslice <= 0) {
+    return -1;
+  }
+
+  struct proc *p = myproc();
+  p->timeslice = timeslice;
+  p->timeslice_remaining = timeslice;
+
+  return 0;
+}

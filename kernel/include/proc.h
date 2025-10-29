@@ -63,7 +63,11 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct dirent *cwd;          // Current directory
   char name[16];               // Process name (debugging)
-  int tmask;                    // trace mask
+  int tmask;                   // trace mask
+
+  // Round-Robin scheduling fields
+  int timeslice;               // Time slice for this process (in ticks)
+  int timeslice_remaining;     // Remaining time slice (in ticks)
 };
 
 void            reg_info(void);
