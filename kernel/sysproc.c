@@ -154,3 +154,27 @@ sys_trace(void)
   myproc()->tmask = mask;
   return 0;
 }
+uint64
+sys_set_priority(void)
+{
+  int priority;
+  if(argint(0, &priority) < 0) {
+    return -1;
+  }
+
+  // Validate priority (should be non-negative)
+  if(priority < 0) {
+    return -1;
+  }
+
+  struct proc *p = myproc();
+  p->priority = priority;
+
+  return 0;
+}
+
+uint64
+sys_get_priority(void)
+{
+  return myproc()->priority;
+}

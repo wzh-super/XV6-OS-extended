@@ -63,7 +63,10 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct dirent *cwd;          // Current directory
   char name[16];               // Process name (debugging)
-  int tmask;                    // trace mask
+  int tmask;                   // trace mask
+
+  // Priority scheduling field
+  int priority;                // Process priority (lower value = higher priority)
 };
 
 void            reg_info(void);

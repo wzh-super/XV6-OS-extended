@@ -164,6 +164,10 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Initialize priority scheduling field
+  // Default priority is 5 (medium priority)
+  p->priority = 5;
+
   return p;
 }
 
@@ -191,6 +195,8 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  // Reset priority scheduling field
+  p->priority = 0;
 }
 
 // Create a user page table for a given process,
@@ -357,6 +363,9 @@ fork(void)
 
   // copy tracing mask from parent.
   np->tmask = p->tmask;
+
+  // copy priority from parent.
+  np->priority = p->priority;
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -542,31 +551,50 @@ scheduler(void)
   for(;;){
     // Avoid deadlock by ensuring that devices can interrupt.
     intr_on();
-    
-    int found = 0;
+
+    // Priority Scheduling: find the RUNNABLE process with highest priority (lowest priority value)
+    struct proc *highest_priority_proc = 0;
+    int highest_priority = 0x7FFFFFFF;  // Start with maximum int value
+
+    // First pass: find the highest priority among all RUNNABLE processes
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        // printf("[scheduler]found runnable proc with pid: %d\n", p->pid);
-        p->state = RUNNING;
-        c->proc = p;
-        w_satp(MAKE_SATP(p->kpagetable));
-        sfence_vma();
-        swtch(&c->context, &p->context);
-        w_satp(MAKE_SATP(kernel_pagetable));
-        sfence_vma();
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-
-        found = 1;
+        if(p->priority < highest_priority) {
+          if(highest_priority_proc != 0) {
+            release(&highest_priority_proc->lock);
+          }
+          highest_priority = p->priority;
+          highest_priority_proc = p;
+          // Keep the lock held for the highest priority process
+        } else {
+          release(&p->lock);
+        }
+      } else {
+        release(&p->lock);
       }
-      release(&p->lock);
     }
-    if(found == 0) {
+
+    // If we found a runnable process, run it
+    if(highest_priority_proc != 0) {
+      p = highest_priority_proc;
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      // printf("[scheduler]found runnable proc with pid: %d, priority: %d\n", p->pid, p->priority);
+      p->state = RUNNING;
+      c->proc = p;
+      w_satp(MAKE_SATP(p->kpagetable));
+      sfence_vma();
+      swtch(&c->context, &p->context);
+      w_satp(MAKE_SATP(kernel_pagetable));
+      sfence_vma();
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+      release(&p->lock);
+    } else {
+      // No runnable process found
       intr_on();
       asm volatile("wfi");
     }
