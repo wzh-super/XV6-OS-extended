@@ -64,6 +64,12 @@ struct proc {
   struct dirent *cwd;          // Current directory
   char name[16];               // Process name (debugging)
   int tmask;                    // trace mask
+
+  // MLFQ scheduler fields
+  int priority;                 // Process priority (1-20, lower is higher priority)
+  uint cpu_ticks;               // CPU time consumed (ticks)
+  uint sleep_ticks;             // Sleep time (ticks)
+  uint last_update;             // Last time priority was updated
 };
 
 void            reg_info(void);
@@ -91,5 +97,6 @@ int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
 void            procdump(void);
 uint64          procnum(void);
 void            test_proc_init(int);
+void            update_priority(struct proc*);
 
 #endif

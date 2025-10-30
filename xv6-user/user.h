@@ -35,6 +35,8 @@ int sysinfo(struct sysinfo *);
 int rename(char *old, char *new);
 void shutdown(void);
 int dup2(int oldfd, int newfd);
+int set_priority(int priority);
+int get_priority(void);
 
 // ulib.c
 int stat(const char*, struct stat*);

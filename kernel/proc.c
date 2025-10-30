@@ -164,6 +164,12 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Initialize MLFQ fields
+  p->priority = 10;     // Default middle priority (range 1-20)
+  p->cpu_ticks = 0;
+  p->sleep_ticks = 0;
+  p->last_update = 0;
+
   return p;
 }
 
@@ -358,6 +364,12 @@ fork(void)
   // copy tracing mask from parent.
   np->tmask = p->tmask;
 
+  // copy MLFQ fields from parent
+  np->priority = p->priority;
+  np->cpu_ticks = 0;
+  np->sleep_ticks = 0;
+  np->last_update = 0;
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -542,31 +554,45 @@ scheduler(void)
   for(;;){
     // Avoid deadlock by ensuring that devices can interrupt.
     intr_on();
-    
-    int found = 0;
+
+    // MLFQ: Find the highest priority (lowest priority number) runnable process
+    struct proc *highest_priority_proc = 0;
+    int min_priority = 21;  // Higher than max priority (20)
+
     for(p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        // printf("[scheduler]found runnable proc with pid: %d\n", p->pid);
-        p->state = RUNNING;
-        c->proc = p;
-        w_satp(MAKE_SATP(p->kpagetable));
-        sfence_vma();
-        swtch(&c->context, &p->context);
-        w_satp(MAKE_SATP(kernel_pagetable));
-        sfence_vma();
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-
-        found = 1;
+        if(p->priority < min_priority) {
+          if(highest_priority_proc != 0) {
+            release(&highest_priority_proc->lock);
+          }
+          min_priority = p->priority;
+          highest_priority_proc = p;
+          // Keep the lock held for the highest priority process
+        } else {
+          release(&p->lock);
+        }
+      } else {
+        release(&p->lock);
       }
-      release(&p->lock);
     }
-    if(found == 0) {
+
+    if(highest_priority_proc != 0) {
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      highest_priority_proc->state = RUNNING;
+      c->proc = highest_priority_proc;
+      w_satp(MAKE_SATP(highest_priority_proc->kpagetable));
+      sfence_vma();
+      swtch(&c->context, &highest_priority_proc->context);
+      w_satp(MAKE_SATP(kernel_pagetable));
+      sfence_vma();
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+      release(&highest_priority_proc->lock);
+    } else {
       intr_on();
       asm volatile("wfi");
     }
@@ -795,5 +821,57 @@ procnum(void)
   }
 
   return num;
+}
+
+// Update process priority based on CPU/sleep time ratio
+// Called periodically (every 10 ticks) and after wakeup
+void
+update_priority(struct proc *p)
+{
+  extern uint ticks;
+
+  if(p == 0)
+    return;
+
+  acquire(&p->lock);
+
+  // Check if enough time has passed (at least 10 ticks)
+  if(ticks - p->last_update < 10) {
+    release(&p->lock);
+    return;
+  }
+
+  uint total_ticks = p->cpu_ticks + p->sleep_ticks;
+
+  // Only update if process has accumulated enough ticks
+  if(total_ticks < 10) {
+    release(&p->lock);
+    return;
+  }
+
+  // Calculate CPU usage ratio (cpu_ticks / total_ticks)
+  // Use more strict thresholds to avoid frequent priority changes
+  // If ratio is very high, decrease priority (increase number)
+  // If ratio is very low, increase priority (decrease number)
+
+  if(p->cpu_ticks > p->sleep_ticks * 4) {
+    // Very CPU-intensive: lower priority, but not too fast
+    if(p->priority < 20) {
+      p->priority++;
+    }
+  } else if(p->sleep_ticks > p->cpu_ticks * 4) {
+    // Very I/O-intensive: raise priority, but not too fast
+    if(p->priority > 1) {
+      p->priority--;
+    }
+  }
+  // No change if the ratio is between these thresholds
+
+  // Reset counters for next period
+  p->cpu_ticks = 0;
+  p->sleep_ticks = 0;
+  p->last_update = ticks;
+
+  release(&p->lock);
 }
 

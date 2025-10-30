@@ -105,19 +105,37 @@ sys_sleep(void)
 {
   int n;
   uint ticks0;
+  struct proc *p = myproc();
 
   if(argint(0, &n) < 0)
     return -1;
+
   acquire(&tickslock);
   ticks0 = ticks;
+
+  // Track sleep time for MLFQ
+  acquire(&p->lock);
+  uint sleep_start = ticks;
+  release(&p->lock);
+
   while(ticks - ticks0 < n){
-    if(myproc()->killed){
+    if(p->killed){
       release(&tickslock);
       return -1;
     }
     sleep(&ticks, &tickslock);
   }
+
+  // Update sleep ticks
+  acquire(&p->lock);
+  p->sleep_ticks += (ticks - sleep_start);
+  release(&p->lock);
+
   release(&tickslock);
+
+  // Try to update priority after waking up
+  update_priority(p);
+
   return 0;
 }
 
@@ -153,4 +171,33 @@ sys_trace(void)
   }
   myproc()->tmask = mask;
   return 0;
+}
+
+uint64
+sys_set_priority(void)
+{
+  int priority;
+  if(argint(0, &priority) < 0) {
+    return -1;
+  }
+  // Validate priority range (1-20, lower is higher priority)
+  if(priority < 1 || priority > 20) {
+    return -1;
+  }
+  struct proc *p = myproc();
+  acquire(&p->lock);
+  p->priority = priority;
+  release(&p->lock);
+  return 0;
+}
+
+uint64
+sys_get_priority(void)
+{
+  struct proc *p = myproc();
+  int priority;
+  acquire(&p->lock);
+  priority = p->priority;
+  release(&p->lock);
+  return priority;
 }

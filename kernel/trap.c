@@ -91,8 +91,15 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2) {
+    // Update CPU ticks for MLFQ
+    acquire(&p->lock);
+    p->cpu_ticks++;
+    release(&p->lock);
+    // Try to update priority every 5 ticks
+    update_priority(p);
     yield();
+  }
 
   usertrapret();
 }
@@ -167,9 +174,16 @@ kerneltrap() {
     panic("kerneltrap");
   }
   // printf("which_dev: %d\n", which_dev);
-  
+
   // give up the CPU if this is a timer interrupt.
   if(which_dev == 2 && myproc() != 0 && myproc()->state == RUNNING) {
+    // Update CPU ticks for MLFQ
+    struct proc *p = myproc();
+    acquire(&p->lock);
+    p->cpu_ticks++;
+    release(&p->lock);
+    // Try to update priority every 5 ticks
+    update_priority(p);
     yield();
   }
   // the yield() may have caused some traps to occur,
