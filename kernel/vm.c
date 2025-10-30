@@ -374,33 +374,43 @@ uvmcopy(pagetable_t old, pagetable_t new, pagetable_t knew, uint64 sz)
   pte_t *pte;
   uint64 pa, i = 0, ki = 0;
   uint flags;
-  char *mem;
 
   while (i < sz){
     if((pte = walk(old, i, 0)) == NULL)
       panic("uvmcopy: pte should exist");
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
+
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == NULL)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0) {
-      kfree(mem);
+
+    // COW: Share the physical page instead of copying
+    // Remove write permission and add COW flag
+    if(flags & PTE_W) {
+      flags = (flags & ~PTE_W) | PTE_COW;
+      // Update parent's PTE to be read-only with COW flag
+      *pte = PA2PTE(pa) | flags;
+    }
+
+    // Map the same physical page to child's page table
+    if(mappages(new, i, PGSIZE, pa, flags) != 0) {
       goto err;
     }
     i += PGSIZE;
-    if(mappages(knew, ki, PGSIZE, (uint64)mem, flags & ~PTE_U) != 0){
+
+    if(mappages(knew, ki, PGSIZE, pa, flags & ~PTE_U) != 0){
       goto err;
     }
     ki += PGSIZE;
+
+    // Increment reference count for the shared page
+    incref((void*)pa);
   }
   return 0;
 
  err:
   vmunmap(knew, 0, ki / PGSIZE, 0);
-  vmunmap(new, 0, i / PGSIZE, 1);
+  vmunmap(new, 0, i / PGSIZE, 0);  // Don't free pages, just unmap
   return -1;
 }
 

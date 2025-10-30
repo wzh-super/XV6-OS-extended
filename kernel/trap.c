@@ -62,6 +62,66 @@ lazy_handler(void)
   return 0;  // Success
 }
 
+// Handle copy-on-write page fault
+// Returns 0 on success, -1 on failure
+int
+cow_handler(void)
+{
+  struct proc *p = myproc();
+  uint64 fault_va = r_stval();  // Get the faulting virtual address
+
+  // Round down to page boundary
+  uint64 va = PGROUNDDOWN(fault_va);
+
+  // Check if the fault address is within the valid process address space
+  if(va >= p->sz) {
+    return -1;  // Invalid address
+  }
+
+  // Get the PTE for the faulting address
+  pte_t *pte = walk(p->pagetable, va, 0);
+  if(pte == 0 || (*pte & PTE_V) == 0) {
+    return -1;  // Page not mapped
+  }
+
+  // Check if this is a COW page
+  if((*pte & PTE_COW) == 0) {
+    return -1;  // Not a COW page
+  }
+
+  // Get the physical address
+  uint64 pa = PTE2PA(*pte);
+  uint flags = PTE_FLAGS(*pte);
+
+  // Allocate a new physical page
+  char *mem = kalloc();
+  if(mem == 0) {
+    return -1;  // Out of memory
+  }
+
+  // Copy the content from the old page to the new page
+  memmove(mem, (char*)pa, PGSIZE);
+
+  // Update the PTE to point to the new page
+  // Restore write permission and remove COW flag
+  flags = (flags & ~PTE_COW) | PTE_W;
+  *pte = PA2PTE((uint64)mem) | flags;
+
+  // Update kernel page table as well
+  pte_t *kpte = walk(p->kpagetable, va, 0);
+  if(kpte && (*kpte & PTE_V)) {
+    *kpte = PA2PTE((uint64)mem) | (flags & ~PTE_U);
+  }
+
+  // Decrement reference count of old page (will be freed if count reaches 0)
+  kfree((void*)pa);
+
+  // Flush TLB
+  sfence_vma();
+
+  return 0;  // Success
+}
+
 // void
 // trapinit(void)
 // {
@@ -124,11 +184,25 @@ usertrap(void)
   }
   else {
     uint64 scause = r_scause();
-    // Handle page faults for lazy allocation
+    // Handle page faults for COW and lazy allocation
     // scause: 12 = instruction page fault, 13 = load page fault, 15 = store page fault
     if(scause == 12 || scause == 13 || scause == 15) {
-      if(lazy_handler() != 0) {
-        // Lazy handler failed - invalid address or out of memory
+      int handled = 0;
+
+      // For store page fault, try COW handler first (write to COW page)
+      if(scause == 15) {
+        if(cow_handler() == 0) {
+          handled = 1;  // COW handled successfully
+        }
+      }
+
+      // If not handled by COW, try lazy allocation handler
+      if(!handled && lazy_handler() == 0) {
+        handled = 1;  // Lazy allocation handled successfully
+      }
+
+      if(!handled) {
+        // Both handlers failed - invalid address or out of memory
         printf("\nusertrap(): page fault failed, scause=%p pid=%d %s\n", scause, p->pid, p->name);
         printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
         p->killed = 1;

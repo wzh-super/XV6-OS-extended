@@ -27,13 +27,25 @@ struct {
   uint64 total_pages;  // total number of physical pages
 } kmem;
 
+// Reference counting for COW
+// Index by physical page number (pa >> 12)
+#define PA_TO_IDX(pa) (((uint64)(pa) >> 12) & 0xFFFF)
+struct {
+  struct spinlock lock;
+  int refcnt[65536];  // Support up to 256MB of physical memory
+} pageref;
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&pageref.lock, "pageref");
   kmem.freelist = 0;
   kmem.npage = 0;
   kmem.total_pages = 0;
+  // Initialize all reference counts to 0
+  for(int i = 0; i < 65536; i++)
+    pageref.refcnt[i] = 0;
   freerange(kernel_end, (void*)PHYSTOP);
   // After freerange, all pages are in freelist, so total = npage
   kmem.total_pages = kmem.npage;
@@ -60,9 +72,22 @@ void
 kfree(void *pa)
 {
   struct run *r;
-  
+
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < kernel_end || (uint64)pa >= PHYSTOP)
     panic("kfree");
+
+  // Decrement reference count
+  acquire(&pageref.lock);
+  int idx = PA_TO_IDX(pa);
+  if(pageref.refcnt[idx] > 0) {
+    pageref.refcnt[idx]--;
+  }
+  int refcnt = pageref.refcnt[idx];
+  release(&pageref.lock);
+
+  // Only free if reference count reaches 0
+  if(refcnt > 0)
+    return;
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
@@ -92,8 +117,13 @@ kalloc(void)
   }
   release(&kmem.lock);
 
-  if(r)
+  if(r) {
     memset((char*)r, 5, PGSIZE); // fill with junk
+    // Set reference count to 1
+    acquire(&pageref.lock);
+    pageref.refcnt[PA_TO_IDX(r)] = 1;
+    release(&pageref.lock);
+  }
   return (void*)r;
 }
 
@@ -112,4 +142,29 @@ get_allocated_pages(void)
   allocated = kmem.total_pages - kmem.npage;
   release(&kmem.lock);
   return allocated;
+}
+
+// Increment reference count for a physical page (for COW)
+void
+incref(void *pa)
+{
+  if((uint64)pa % PGSIZE != 0 || (char*)pa < kernel_end || (uint64)pa >= PHYSTOP)
+    panic("incref");
+
+  acquire(&pageref.lock);
+  pageref.refcnt[PA_TO_IDX(pa)]++;
+  release(&pageref.lock);
+}
+
+// Get reference count for a physical page
+int
+getref(void *pa)
+{
+  if((uint64)pa % PGSIZE != 0 || (char*)pa < kernel_end || (uint64)pa >= PHYSTOP)
+    return 0;
+
+  acquire(&pageref.lock);
+  int ref = pageref.refcnt[PA_TO_IDX(pa)];
+  release(&pageref.lock);
+  return ref;
 }

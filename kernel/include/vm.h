@@ -1,5 +1,5 @@
-#ifndef __VM_H 
-#define __VM_H 
+#ifndef __VM_H
+#define __VM_H
 
 #include "types.h"
 #include "riscv.h"
@@ -8,6 +8,7 @@ void            kvminit(void);
 void            kvminithart(void);
 uint64          kvmpa(uint64);
 void            kvmmap(uint64, uint64, uint64, int);
+pte_t*          walk(pagetable_t, uint64, int);
 int             mappages(pagetable_t, uint64, uint64, uint64, int);
 pagetable_t     uvmcreate(void);
 // void            uvminit(pagetable_t, uchar *, uint);
