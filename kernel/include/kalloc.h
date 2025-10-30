@@ -7,5 +7,6 @@ void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
 uint64          freemem_amount(void);
+uint64          get_allocated_pages(void);
 
 #endif

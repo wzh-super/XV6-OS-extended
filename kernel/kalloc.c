@@ -23,7 +23,8 @@ struct run {
 struct {
   struct spinlock lock;
   struct run *freelist;
-  uint64 npage;
+  uint64 npage;        // number of free pages
+  uint64 total_pages;  // total number of physical pages
 } kmem;
 
 void
@@ -32,10 +33,13 @@ kinit()
   initlock(&kmem.lock, "kmem");
   kmem.freelist = 0;
   kmem.npage = 0;
+  kmem.total_pages = 0;
   freerange(kernel_end, (void*)PHYSTOP);
+  // After freerange, all pages are in freelist, so total = npage
+  kmem.total_pages = kmem.npage;
   #ifdef DEBUG
   printf("kernel_end: %p, phystop: %p\n", kernel_end, (void*)PHYSTOP);
-  printf("kinit\n");
+  printf("kinit: total_pages=%d\n", kmem.total_pages);
   #endif
 }
 
@@ -97,4 +101,15 @@ uint64
 freemem_amount(void)
 {
   return kmem.npage << PGSHIFT;
+}
+
+// Get the number of allocated physical pages
+uint64
+get_allocated_pages(void)
+{
+  uint64 allocated;
+  acquire(&kmem.lock);
+  allocated = kmem.total_pages - kmem.npage;
+  release(&kmem.lock);
+  return allocated;
 }
