@@ -12,6 +12,9 @@
 #include "include/console.h"
 #include "include/timer.h"
 #include "include/disk.h"
+#include "include/kalloc.h"
+#include "include/vm.h"
+#include "include/string.h"
 
 extern char trampoline[], uservec[], userret[];
 
@@ -19,6 +22,45 @@ extern char trampoline[], uservec[], userret[];
 extern void kernelvec();
 
 int devintr();
+
+// Handle lazy allocation page fault
+// Returns 0 on success, -1 on failure
+int
+lazy_handler(void)
+{
+  struct proc *p = myproc();
+  uint64 fault_va = r_stval();  // Get the faulting virtual address
+
+  // Check if the fault address is within the valid process address space
+  // Must be below proc->sz and above address 0
+  if(fault_va >= p->sz || fault_va == 0) {
+    return -1;  // Invalid address
+  }
+
+  // Allocate a physical page
+  char *mem = kalloc();
+  if(mem == 0) {
+    return -1;  // Out of memory
+  }
+
+  memset(mem, 0, PGSIZE);
+
+  // Round down to page boundary
+  uint64 va = PGROUNDDOWN(fault_va);
+
+  // Map the page in both user and kernel page tables
+  if(mappages(p->pagetable, va, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0) {
+    kfree(mem);
+    return -1;
+  }
+
+  if(mappages(p->kpagetable, va, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R) != 0) {
+    vmunmap(p->pagetable, va, 1, 1);  // Clean up user mapping
+    return -1;
+  }
+
+  return 0;  // Success
+}
 
 // void
 // trapinit(void)
@@ -76,15 +118,28 @@ usertrap(void)
     // so don't enable until done with those registers.
     intr_on();
     syscall();
-  } 
+  }
   else if((which_dev = devintr()) != 0){
     // ok
-  } 
+  }
   else {
-    printf("\nusertrap(): unexpected scause %p pid=%d %s\n", r_scause(), p->pid, p->name);
-    printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
-    // trapframedump(p->trapframe);
-    p->killed = 1;
+    uint64 scause = r_scause();
+    // Handle page faults for lazy allocation
+    // scause: 12 = instruction page fault, 13 = load page fault, 15 = store page fault
+    if(scause == 12 || scause == 13 || scause == 15) {
+      if(lazy_handler() != 0) {
+        // Lazy handler failed - invalid address or out of memory
+        printf("\nusertrap(): page fault failed, scause=%p pid=%d %s\n", scause, p->pid, p->name);
+        printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
+        p->killed = 1;
+      }
+      // else: page fault handled successfully, continue execution
+    } else {
+      printf("\nusertrap(): unexpected scause %p pid=%d %s\n", r_scause(), p->pid, p->name);
+      printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
+      // trapframedump(p->trapframe);
+      p->killed = 1;
+    }
   }
 
   if(p->killed)

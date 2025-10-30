@@ -232,9 +232,9 @@ vmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
 
   for(a = va; a < va + npages*PGSIZE; a += PGSIZE){
     if((pte = walk(pagetable, a, 0)) == 0)
-      panic("vmunmap: walk");
+      continue;  // Lazy allocation: page table entry may not exist
     if((*pte & PTE_V) == 0)
-      panic("vmunmap: not mapped");
+      continue;  // Lazy allocation: page may not be mapped yet
     if(PTE_FLAGS(*pte) == PTE_V)
       panic("vmunmap: not a leaf");
     if(do_free){

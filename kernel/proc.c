@@ -321,9 +321,8 @@ growproc(int n)
 
   sz = p->sz;
   if(n > 0){
-    if((sz = uvmalloc(p->pagetable, p->kpagetable, sz, sz + n)) == 0) {
-      return -1;
-    }
+    // Lazy allocation: just increase sz, don't actually allocate memory
+    sz = sz + n;
   } else if(n < 0){
     sz = uvmdealloc(p->pagetable, p->kpagetable, sz, sz + n);
   }
