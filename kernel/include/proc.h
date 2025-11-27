@@ -10,6 +10,21 @@
 #include "trap.h"
 
 #define MAX_VMA 16  // 每个进程最多16个映射区域
+#define MAX_VMA_PAGES 64  // 每个VMA区域最多页面数
+
+// 页面状态
+#define PAGE_UNUSED     0  // 页面未使用（未分配）
+#define PAGE_IN_MEM     1  // 页面在内存中
+#define PAGE_IN_SWAP    2  // 页面在交换区中
+
+// 页面信息结构
+struct PageInfo {
+  uint64 va;           // 页面虚拟地址
+  int state;           // 页面状态：PAGE_UNUSED, PAGE_IN_MEM, PAGE_IN_SWAP
+  int swap_slot;       // 在交换区中的slot索引（-1表示不在交换区）
+  uint64 enter_time;   // 进入内存的时间（用于FIFO）
+  uint64 access_time;  // 最后访问时间（用于LRU）
+};
 
 struct VMA {
   uint64 vm_start;
@@ -18,6 +33,10 @@ struct VMA {
   int flags;
   uint64 vm_off;
   struct VMA *vm_next, *vm_prev;
+
+  // 页面交换相关
+  int num_pages;       // VMA包含的页面数
+  struct PageInfo pages[MAX_VMA_PAGES];  // 每个页面的信息
 };
 
 // Saved registers for kernel context switches.
@@ -76,6 +95,11 @@ struct proc {
   char name[16];               // Process name (debugging)
   int tmask;                    // trace mask
   struct VMA head;
+
+  // 页面交换相关字段
+  int max_page_in_mem;         // mmap区域最多允许的内存页面数（0表示不限制）
+  int page_swap_count;         // mmap区域发生的换出次数
+  int cur_pages_in_mem;        // 当前在内存中的mmap页面数
 };
 
 void            reg_info(void);

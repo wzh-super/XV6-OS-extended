@@ -223,6 +223,17 @@ void            plicinithart(void);
 int             plic_claim(void);
 void            plic_complete(int);
 
+// swap.c
+void            swap_init(void);
+int             alloc_swap_slot(void);
+void            free_swap_slot(int);
+void            swap_write(int, char*);
+void            swap_read(int, char*);
+void            free_proc_swap_slots(int);
+void            swap_set_owner(int, int, uint64);
+uint64          get_swap_time(void);
+int             swap_used_count(void);
+
 // logo.c
 void            print_logo(void);
 
