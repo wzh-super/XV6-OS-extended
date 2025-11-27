@@ -233,6 +233,14 @@ void            free_proc_swap_slots(int);
 void            swap_set_owner(int, int, uint64);
 uint64          get_swap_time(void);
 int             swap_used_count(void);
+// FIFO/LRU page replacement - declared in swap.h with full types
+// struct PageInfo* select_victim_page_fifo(struct proc*, struct VMA**);
+// struct PageInfo* select_victim_page_lru(struct proc*, struct VMA**);
+// int             swap_out(struct proc*, struct VMA*, struct PageInfo*);
+// int             swap_in(struct proc*, struct VMA*, struct PageInfo*);
+// struct PageInfo* find_page_info(struct VMA*, uint64);
+// void            init_vma_pages(struct VMA*);
+// void            update_page_access_time(struct PageInfo*);
 
 // logo.c
 void            print_logo(void);

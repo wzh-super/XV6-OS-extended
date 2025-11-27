@@ -36,6 +36,13 @@ int rename(char *old, char *new);
 void shutdown(void);
 int dup2(int oldfd, int newfd);
 
+// page replacement syscalls
+uint64 mmap(uint64 addr, int len, int prot, int flags, int fd, int offset);
+int munmap(uint64 addr, int len);
+int set_max_page_in_mem(int max_pages);
+int get_swap_count(void);
+int lru_access_notify(uint64 addr);
+
 // ulib.c
 int stat(const char*, struct stat*);
 char* strcpy(char*, const char*);

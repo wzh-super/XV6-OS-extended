@@ -15,6 +15,7 @@
 #include "include/disk.h"
 #include "include/string.h"
 #include "include/vm.h"
+#include "include/swap.h"
 
 extern char trampoline[], uservec[], userret[];
 
@@ -90,34 +91,89 @@ usertrap(void)
     struct VMA *vma;
     for(vma = p->head.vm_next; vma != &p->head; vma = vma->vm_next)
       if(va >= vma->vm_start && va < vma->vm_end) break;
-    if(vma==&p->head) 
-    {
-      p->killed = 1; 
-      exit(-1);
-    }
-    char *mem;
-    if((mem = kalloc()) == 0)
+    if(vma==&p->head)
     {
       p->killed = 1;
       exit(-1);
     }
-    memset(mem, 0, PGSIZE);
-    uint64 pa = (uint64)mem;
 
-    int perm = PTE_U;
-    if (vma->prot & PROT_READ) perm |= PTE_R;
-    if(vma->prot & PROT_WRITE) perm |= PTE_W;
-    if(vma->prot & PROT_EXEC) perm |= PTE_X;
-    if(mappages(p->pagetable, va, PGSIZE, pa, perm) != 0)
-    {
-      kfree(mem); 
-      exit(-1);
+    // Find or create PageInfo for this page
+    struct PageInfo *page = find_page_info(vma, va);
+    if (page == 0) {
+      // PageInfo not initialized, initialize VMA pages
+      init_vma_pages(vma);
+      page = find_page_info(vma, va);
     }
-    if(mappages(p->kpagetable, va, PGSIZE, pa, perm & ~PTE_U) != 0)
-    {
-      vmunmap(p->pagetable, va, 1, 0);
-      kfree(mem); 
-      exit(-1);
+
+    // Check if page is in swap area - need to swap in
+    if (page && page->state == PAGE_IN_SWAP) {
+      // Check if we need to swap out first (memory limit)
+      if (p->max_page_in_mem > 0 && p->cur_pages_in_mem >= p->max_page_in_mem) {
+        struct VMA *victim_vma;
+        struct PageInfo *victim;
+        #ifdef ALGO_LRU
+        victim = select_victim_page_lru(p, &victim_vma);
+        #else
+        victim = select_victim_page_fifo(p, &victim_vma);
+        #endif
+        if (victim && victim_vma) {
+          swap_out(p, victim_vma, victim);
+        }
+      }
+      // Swap in the page
+      if (swap_in(p, vma, page) < 0) {
+        p->killed = 1;
+        exit(-1);
+      }
+    } else {
+      // Page not in swap - allocate new page
+      // Check if we need to swap out first (memory limit)
+      if (p->max_page_in_mem > 0 && p->cur_pages_in_mem >= p->max_page_in_mem) {
+        struct VMA *victim_vma;
+        struct PageInfo *victim;
+        #ifdef ALGO_LRU
+        victim = select_victim_page_lru(p, &victim_vma);
+        #else
+        victim = select_victim_page_fifo(p, &victim_vma);
+        #endif
+        if (victim && victim_vma) {
+          swap_out(p, victim_vma, victim);
+        }
+      }
+
+      char *mem;
+      if((mem = kalloc()) == 0)
+      {
+        p->killed = 1;
+        exit(-1);
+      }
+      memset(mem, 0, PGSIZE);
+      uint64 pa = (uint64)mem;
+
+      int perm = PTE_U;
+      if (vma->prot & PROT_READ) perm |= PTE_R;
+      if(vma->prot & PROT_WRITE) perm |= PTE_W;
+      if(vma->prot & PROT_EXEC) perm |= PTE_X;
+      if(mappages(p->pagetable, va, PGSIZE, pa, perm) != 0)
+      {
+        kfree(mem);
+        exit(-1);
+      }
+      if(mappages(p->kpagetable, va, PGSIZE, pa, perm & ~PTE_U) != 0)
+      {
+        vmunmap(p->pagetable, va, 1, 0);
+        kfree(mem);
+        exit(-1);
+      }
+
+      // Update PageInfo
+      if (page) {
+        page->state = PAGE_IN_MEM;
+        page->swap_slot = -1;
+        page->enter_time = get_swap_time();
+        page->access_time = page->enter_time;
+      }
+      p->cur_pages_in_mem++;
     }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);

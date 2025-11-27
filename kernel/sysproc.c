@@ -154,3 +154,43 @@ sys_trace(void)
   myproc()->tmask = mask;
   return 0;
 }
+
+// Set max pages allowed in memory for mmap regions
+// arg0: max number of pages (0 means unlimited)
+uint64
+sys_set_max_page_in_mem(void)
+{
+  int max_pages;
+  if(argint(0, &max_pages) < 0) {
+    return -1;
+  }
+
+  struct proc *p = myproc();
+  p->max_page_in_mem = max_pages;
+
+  return 0;
+}
+
+// Get the count of page swap-out operations for mmap regions
+uint64
+sys_get_swap_count(void)
+{
+  struct proc *p = myproc();
+  return p->page_swap_count;
+}
+
+// Notify kernel that a page is being accessed (for LRU algorithm)
+// arg0: virtual address of the page being accessed
+uint64
+sys_lru_access_notify(void)
+{
+  uint64 va;
+  if(argaddr(0, &va) < 0) {
+    return -1;
+  }
+
+  // This function is used to update access time for LRU
+  // The actual implementation will be in trap.c or vm.c
+  // For now, just return success
+  return 0;
+}
