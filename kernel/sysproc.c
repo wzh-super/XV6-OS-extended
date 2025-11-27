@@ -10,6 +10,7 @@
 #include "include/kalloc.h"
 #include "include/string.h"
 #include "include/printf.h"
+#include "include/swap.h"
 
 extern int exec(char *path, char **argv);
 
@@ -189,8 +190,34 @@ sys_lru_access_notify(void)
     return -1;
   }
 
-  // This function is used to update access time for LRU
-  // The actual implementation will be in trap.c or vm.c
-  // For now, just return success
+  struct proc *p = myproc();
+  va = PGROUNDDOWN(va);
+
+  // Find the VMA containing this address
+  struct VMA *vma;
+  for(vma = p->head.vm_next; vma != &p->head; vma = vma->vm_next) {
+    if(va >= vma->vm_start && va < vma->vm_end) {
+      break;
+    }
+  }
+
+  // If address not in any VMA, return error
+  if(vma == &p->head) {
+    return -1;
+  }
+
+  // Find the PageInfo for this page
+  struct PageInfo *page = find_page_info(vma, va);
+  if(page == 0) {
+    // PageInfo not initialized, initialize VMA pages
+    init_vma_pages(vma);
+    page = find_page_info(vma, va);
+  }
+
+  // Update access time
+  if(page && page->state == PAGE_IN_MEM) {
+    update_page_access_time(page);
+  }
+
   return 0;
 }
