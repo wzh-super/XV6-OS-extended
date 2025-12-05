@@ -16,6 +16,8 @@
 #include "include/vm.h"
 #include "include/disk.h"
 #include "include/buf.h"
+
+extern void seminit(void);
 #ifndef QEMU
 #include "include/sdcard.h"
 #include "include/fpioa.h"
@@ -46,6 +48,7 @@ main(unsigned long hartid, unsigned long dtb_pa)
     timerinit();     // init a lock for timer
     trapinithart();  // install kernel trap vector, including interrupt handler
     procinit();
+    seminit();       // semaphore subsystem
     plicinit();
     plicinithart();
     #ifndef QEMU

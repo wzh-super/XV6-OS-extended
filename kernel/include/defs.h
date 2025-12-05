@@ -155,6 +155,13 @@ void            releasesleep(struct sleeplock*);
 int             holdingsleep(struct sleeplock*);
 void            initsleeplock(struct sleeplock*, char*);
 
+// semaphore.c
+void            seminit(void);
+int             sem_create(int);
+int             sem_destroy(int);
+int             sem_p(int);
+int             sem_v(int);
+
 // string.c
 int             memcmp(const void*, const void*, uint);
 void*           memmove(void*, const void*, uint);

@@ -120,6 +120,10 @@ extern uint64 sys_sysinfo(void);
 extern uint64 sys_rename(void);
 extern uint64 sys_shutdown(void);
 extern uint64 sys_dup2(void);
+extern uint64 sys_sem_p(void);
+extern uint64 sys_sem_v(void);
+extern uint64 sys_sem_create(void);
+extern uint64 sys_sem_destroy(void);
 
 static uint64 (*syscalls[])(void) = {
   [SYS_fork]        sys_fork,
@@ -150,6 +154,10 @@ static uint64 (*syscalls[])(void) = {
   [SYS_rename]      sys_rename,
   [SYS_shutdown]    sys_shutdown,
   [SYS_dup2]        sys_dup2,
+  [SYS_sem_p]       sys_sem_p,
+  [SYS_sem_v]       sys_sem_v,
+  [SYS_sem_create]  sys_sem_create,
+  [SYS_sem_destroy] sys_sem_destroy,
 };
 
 static char *sysnames[] = {
@@ -181,6 +189,10 @@ static char *sysnames[] = {
   [SYS_rename]      "rename",
   [SYS_shutdown]    "shutdown",
   [SYS_dup2]        "dup2",
+  [SYS_sem_p]       "sem_p",
+  [SYS_sem_v]       "sem_v",
+  [SYS_sem_create]  "sem_create",
+  [SYS_sem_destroy] "sem_destroy",
 };
 
 void

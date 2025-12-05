@@ -39,7 +39,8 @@ OBJS += \
   $K/disk.o \
   $K/fat32.o \
   $K/plic.o \
-  $K/console.o
+  $K/console.o \
+  $K/semaphore.o
 
 ifeq ($(platform), k210)
 OBJS += \
